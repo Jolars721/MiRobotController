@@ -1,0 +1,8 @@
+# First sequence test: gentle, short. Robot raised, hand on the power switch.
+forward 1 speed 15
+pause 0.5
+right 0.5 speed 15
+pause 0.5
+left 0.5 speed 15
+pause 0.5
+back 1 speed 15

@@ -43,6 +43,10 @@ details are in `docs/SAFETY.md`. In short:
 - **Evidence labels.** Mark every protocol claim *verified* (observed on
   hardware), *inferred* (static analysis only) or *unknown*. Never present an
   unverified guess as safe.
+- **Keep docs in sync.** Whenever work (especially firmware bring-up) reveals
+  something new, update the relevant doc in the same change: `docs/PROTOCOL.md`
+  for protocol facts, `docs/SAFETY.md` for hazards, `docs/INVESTIGATION.md` for
+  method and open questions, and the README status table.
 - **Log before changing.** Capture raw frames and serial output before
   modifying code to fix an unknown issue.
 - **One small change at a time**, tested on its own. No multi-file structural
