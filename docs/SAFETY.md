@@ -1,0 +1,66 @@
+# Safety
+
+This protocol drives motors with no safety net on the robot's side. These rules
+come from problems seen during testing. They apply to every tool, firmware build
+and UI in this repository, and to any code you write against the protocol.
+
+## Hazards
+
+1. **The robot latches its last drive command.** There is no timeout, and
+   disconnecting does not stop it. If the link drops mid-move, assume the robot
+   keeps moving. This case has not been tested, so no behavior is documented.
+2. **A wrong byte can mean full speed.** In a drive frame, `0x80` is stopped,
+   values below it are forward (`0x00` is full speed) and values above it are
+   reverse (`0xFF` is full speed). A frame with a motor byte of `0x00` is not
+   "off". It is full speed forward.
+3. **Easy-to-make mistake:** `55 02 02 00 80 80 00 ...` is **not** neutral. Its
+   left-track byte is `0x00`. During testing this frame caused a full-speed
+   runaway and strained a motor. The neutral frame is
+   `55 02 02 00 80 00 80 ...` (see [PROTOCOL.md](PROTOCOL.md) for the byte layout).
+4. **Some frames are dangerous or not understood.** A firmware/sound update
+   mode, a PID/balance frame, calibration modes, and the on-robot program mode
+   are not safe to use. The program mode in particular once made both motors
+   run fast in reverse, in repeating bursts, until stopped.
+
+## Rules for any tool or UI
+
+1. **End every motion with NEUTRAL.** Send it 3 to 4 times, about 150 ms apart.
+   Also send it on error, disconnect, user cancel and shutdown, if the link is
+   still up.
+2. **Whitelist frames.** Only build frames that are verified: handshake, modes
+   1, 7 and 0x0B, volume 1 to 15, drive and neutral. There must be no builder or
+   code path for firmware update, PID, calibration, or on-robot programs. Refuse
+   volume 0.
+3. **Cap speed.** Default cap 40 %. A lower default (about 30 %) is better for a
+   UI. Raising the cap should need a deliberate, separate action. Around 6 % is
+   a barely visible creep. 12 to 15 % is slow and clearly visible.
+4. **Cap time** for scripted motion: 10 s per step and 60 s total.
+5. **Dead-man control.** Send drive frames only while the user is actively
+   holding the control. On release, send NEUTRAL immediately.
+6. **Always show a STOP control** that sends NEUTRAL several times.
+7. **Watch link health.** In mode 7 the robot sends a heartbeat about every
+   225 ms. If none arrives for more than about 1.5 s, send NEUTRAL, tear down
+   the connection and reconnect with backoff.
+8. **Do not invent telemetry.** Battery readings are known only in millivolts.
+   There is no verified percentage mapping or safe low-battery threshold.
+
+## Rules for testing on a real robot
+
+1. **Lift the robot** so the tracks are off the ground, and keep a hand near the
+   physical power switch.
+2. **Bench first, without motors.** Remove the controller brick from the robot
+   and verify connection, handshake and telemetry before any motor can move.
+3. **Show the exact bytes first.** Before sending any drive frame, print the
+   full frame (with checksum) and the expected result, and confirm it.
+4. **Climb a ladder.** Start at a tiny deflection (about 6 %), then 12 to 15 %,
+   one change at a time. Always follow each step with NEUTRAL.
+5. **Check your frames against the test vectors** in [PROTOCOL.md](PROTOCOL.md)
+   before connecting to a robot.
+6. **Only one BLE central can connect at a time.** Close phone apps before
+   testing.
+
+## Reporting a problem
+
+If you find a frame that behaves unexpectedly or unsafely, open an issue with
+the exact bytes, the robot state, and what you observed. Please do not include
+device addresses or other personal data.
