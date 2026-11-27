@@ -30,6 +30,7 @@ before sending anything to a real robot.
 | Tank drive (per-track speed) and stop | Verified on hardware |
 | Battery voltage, volume read/write, motor-port presence | Verified on hardware |
 | Host-side move sequences (timed drive steps) | Verified (PC tool) |
+| C++ protocol header (`firmware/lib/mibot_protocol`) | Passes host tests on a PC. Not yet built for an ESP32 or run on hardware. |
 | ESP32-S3 firmware | Not started |
 | On-robot downloaded programs | Parked: behavior not understood, unsafe to use |
 | Firmware update, balance/PID, calibration modes | Deliberately not implemented. Never send. |
@@ -42,11 +43,46 @@ should be treated as unknown. The documents say so explicitly where it matters.
 | Path | Contents |
 |---|---|
 | `docs/SAFETY.md` | Hazards and the rules every tool and UI must follow |
-| `docs/PROTOCOL.md` | Frame format, session flow, known frames, test vectors *(in progress)* |
-| `docs/INVESTIGATION.md` | How the protocol was found, and what remains unknown *(in progress)* |
-| `tools/python/` | PC command-line client and sequence runner *(in progress)* |
+| `docs/PROTOCOL.md` | Frame format, session flow, known frames, test vectors |
+| `docs/INVESTIGATION.md` | How the protocol was found, and what remains unknown |
+| `tools/python/` | PC command-line client, sequence runner and their tests |
+| `firmware/lib/mibot_protocol/` | Header-only C++ frame builders and parsers (no BLE, no Arduino) |
 | `firmware/` | ESP32-S3 PlatformIO project *(planned)* |
-| `test/` | Offline tests built from real logged frames *(in progress)* |
+| `test/cpp/` | Host-side C++ tests that check the header against the vectors in `docs/PROTOCOL.md` |
+
+## Quick start (PC tool)
+
+Requirements: Python 3.10+, `pip install -r tools/python/requirements.txt`, Bluetooth on,
+the robot powered, and nothing else connected to it (BLE allows one central, so close phone apps).
+Run these from `tools/python/`. Read [docs/SAFETY.md](docs/SAFETY.md) first.
+
+```
+python mibot_cli.py info                       # volume, battery mV, motor ports
+python mibot_cli.py volume 8                   # 1..15 (0 is refused on purpose)
+python mibot_cli.py stop                       # send neutral
+python mibot_cli.py drive 15 15 1              # LEFT RIGHT SECONDS, percent, + = forward (asks to confirm)
+python mibot_cli.py run examples/first_run.txt --dry-run   # preview a sequence, sends nothing
+python mibot_cli.py run examples/first_run.txt             # run it (asks to confirm)
+```
+
+Motor commands print the exact frames and ask for confirmation. Speed is capped at 40 % and
+every move ends with the neutral frame. The robot plays a chime on connect and a two-tone beep
+on disconnect, both normal.
+
+## Running the tests (no robot needed)
+
+```
+cd tools/python && python -m unittest discover -s tests -v
+```
+
+C++ (needs a compiler; from the repo root in an MSVC developer prompt):
+
+```
+cl /nologo /EHsc /std:c++17 /W4 /I firmware\lib\mibot_protocol test\cpp\test_protocol.cpp /Fe:test_protocol.exe
+test_protocol.exe docs\PROTOCOL.md
+```
+
+Both suites read the test vectors from `docs/PROTOCOL.md` and fail if the docs and the code disagree.
 
 ## How the protocol was found
 

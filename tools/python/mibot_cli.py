@@ -58,7 +58,9 @@ async def main(argv):
             print("cancelled"); return 1
 
     if args.cmd == "drive":
-        P.drive_frame(args.left, args.right, args.max_percent)      # validate before connecting
+        frame = P.drive_frame(args.left, args.right, args.max_percent)      # validate before connecting
+        print(f"frame to be streamed: {frame.hex(' ')}")
+        print(f"neutral sent at the end: {P.NEUTRAL.hex(' ')}")
         if not confirm_motors(args, f"drive left={args.left}% right={args.right}% for {args.seconds}s"):
             print("cancelled"); return 1
     if args.cmd == "volume":

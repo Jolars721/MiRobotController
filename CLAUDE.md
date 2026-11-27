@@ -17,8 +17,9 @@ touch-screen controller firmware built on it. Start with `README.md`, then
 | `docs/PROTOCOL.md` | Frame format, session flow, telemetry, test vectors |
 | `docs/INVESTIGATION.md` | Method, findings, open questions |
 | `tools/python/` | PC client and sequence runner (pure frame code kept separate from I/O) |
+| `firmware/lib/mibot_protocol/` | Header-only C++ frame builders and parsers, shared by the firmware and the host test |
 | `firmware/` | ESP32-S3 PlatformIO project |
-| `test/` | Offline tests built from real logged frames |
+| `test/cpp/` | Host-side C++ tests (vectors read from `docs/PROTOCOL.md`) |
 
 ## Hard safety rules (do not relax)
 
