@@ -57,8 +57,10 @@ details are in `docs/SAFETY.md`. In short:
 - **Tests first for protocol code.** Frame builders and parsers must pass the
   vectors in `docs/PROTOCOL.md` on a PC before they go near a robot. If you
   change them, rerun the tests.
-- **Always-on BLE needs** non-blocking reconnect with backoff and a watchdog from
-  the start, not as a retrofit.
+- **No unbounded loops on the device.** BLE connect attempts are started by the
+  user, are bounded (a few tries with backoff), and then stop and say why. A lost
+  link after a working session is never retried automatically. Keep BLE
+  non-blocking and keep a watchdog from the start, not as a retrofit.
 
 ## Privacy and publishing
 
@@ -80,5 +82,27 @@ Before any commit, scan the diff for the above.
   `getResults()`).
 - Confirm the board's real flash and PSRAM type before choosing a build config,
   and set `board_build.arduino.memory_type` explicitly.
-- Target board and wiring details will be documented in `firmware/` when the
-  project is created.
+- Target board: LilyGo T-Display-S3 (touch), 16 MB quad flash, 8 MB PSRAM
+  (`qio_opi`). Design and staging are in `docs/UI.md`. The one button is the
+  capacitive home pad on the touch controller, not a GPIO.
+- Build targets (`firmware/platformio.ini`): `hwtest` (display, touch, home pad
+  only) and `stage1` (the controller firmware so far: splash, status strip,
+  BLE session, joystick UI). `stage1` is bench-only and has no drive path.
+- The version shown on the splash is `FW_VERSION` in `firmware/src/version.h`.
+  The project owner bumps it by hand. Never change it automatically.
+- Display and touch: TFT_eSPI 2.5.43 with the T-Display-S3 parallel setup in
+  build flags, SensorLib 0.2.0 (CST816). Touch raw (x, y) maps to landscape as
+  `lx = y`, `ly = 170 - x`. The home pad reports raw y of 360.
+- Serial logging: open the port without toggling DTR/RTS. Pulsing them resets
+  the chip, which looks like a firmware glitch (a screen flicker was this).
+- Every frame sent and received is hex-logged with a millisecond timestamp.
+  Read that log before changing BLE behavior.
+- Heartbeat: the robot pauses it for about 1.7 s around each battery frame, so
+  the watchdog limit is 3 s (see `docs/PROTOCOL.md`).
+
+## Stage status
+
+Stages 0 to 3 (hardware, BLE session, joystick UI that sends nothing) are
+verified on the bench. Next is stage 4, the first live drive frame. It needs the
+track-mixing design agreed first, then the ladder in `docs/SAFETY.md`: lifted
+robot, hand on the power switch, exact bytes shown and confirmed, about 6 % cap.

@@ -92,7 +92,8 @@ All frames below arrive on TX and were observed on hardware.
 | `55 01 04 01 00 VV 01 ...` | Hello: current volume is byte 5 | Verified |
 | `55 02 06 00 c8 .. [8][9] ..` | Battery in millivolts: `(b8 << 8) \| b9`. About 10.9 to 11.0 V at rest, about 10.92 V under load. | Verified |
 | `55 02 06 00 ca ...` (mode 7) | Motor-port presence: bytes 13 and 14 are `0x2C` when a motor is connected to that port and `0xFF` when none is. | Verified. Which byte is which port is unconfirmed (byte 13 is probably left). |
-| `55 01 02 00 ...` | Heartbeat, about every 225 ms, mode 7 only. Stops in the program mode. | Verified |
+| `55 01 02 00 ...` | Heartbeat, about every 225 ms. Stops in the program mode. Seen from an ESP32 central right after the handshake, **before** mode 7, as well as in mode 7. | Verified (both modes, ESP32 bench) |
+| Heartbeat gap | With an ESP32 central (ATT MTU 23, 75 ms connection interval), in mode 7 the battery frame (`c8`) repeats about every 8.5 s, and the heartbeat pauses for about 1.7 s around it (timestamped: last heartbeat at 55155 ms, battery at 55455 ms, next heartbeat at 56880 ms). This tripped a 1.5 s watchdog in every session. A later run with a 3 s limit held the link for 60 s across four battery frames with no loss (battery frames about 10 s apart, longest heartbeat gap about 1.73 s, and the gap grew by one connection interval, 75 ms, on each of three successive pauses, so keep watching it). Heartbeats otherwise arrive every 150 to 600 ms. The `ca` ports frame arrives about once a second. Whether the pause is the robot's normal behavior or an effect of the central is not established, but nothing was being written during the gap. | Verified on the ESP32 bench, cause unknown |
 | `55 01 05 01 M ...` | Mode acknowledgment | Verified |
 | `55 01 07 00 15 2a 32 00 01 44 08 ...` | Hello burst, version or ID-like | Unknown |
 | `55 01 06 00/01 ...` | Hello burst | Unknown |

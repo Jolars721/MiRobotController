@@ -39,8 +39,11 @@ and UI in this repository, and to any code you write against the protocol.
    holding the control. On release, send NEUTRAL immediately.
 6. **Always show a STOP control** that sends NEUTRAL several times.
 7. **Watch link health.** In mode 7 the robot sends a heartbeat about every
-   225 ms. If none arrives for more than about 1.5 s, send NEUTRAL, tear down
-   the connection and reconnect with backoff.
+   225 ms. If none arrives for more than about 3 s, send NEUTRAL and tear down
+   the connection. Do not reconnect automatically: tell the user and wait for
+   them to start a new, bounded connect attempt. The limit must stay above the
+   roughly 1.7 s heartbeat pause seen around battery frames (see
+   [PROTOCOL.md](PROTOCOL.md)).
 8. **Do not invent telemetry.** Battery readings are known only in millivolts.
    There is no verified percentage mapping or safe low-battery threshold.
 

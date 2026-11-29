@@ -31,7 +31,7 @@ before sending anything to a real robot.
 | Battery voltage, volume read/write, motor-port presence | Verified on hardware |
 | Host-side move sequences (timed drive steps) | Verified (PC tool) |
 | C++ protocol header (`firmware/lib/mibot_protocol`) | Passes host tests on a PC. Not yet built for an ESP32 or run on hardware. |
-| ESP32-S3 firmware | Not started |
+| ESP32-S3 firmware | Stage 0 hardware test flashed: display, touch and home pad verified on hardware. Stages 1 and 2 (BLE connect, handshake, mode 7, status strip, heartbeat, battery, STOP) verified on the bench. Stage 3 (splash, joystick UI that sends nothing) verified on the bench. No BLE yet. Plan in [docs/UI.md](docs/UI.md). |
 | On-robot downloaded programs | Parked: behavior not understood, unsafe to use |
 | Firmware update, balance/PID, calibration modes | Deliberately not implemented. Never send. |
 
