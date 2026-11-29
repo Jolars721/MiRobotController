@@ -26,7 +26,10 @@ and UI in this repository, and to any code you write against the protocol.
 
 1. **End every motion with NEUTRAL.** Send it 3 to 4 times, about 150 ms apart.
    Also send it on error, disconnect, user cancel and shutdown, if the link is
-   still up.
+   still up. **Also send it on every connect**, right after the mode 7
+   acknowledgment and before arming any control. A dropped link does not stop
+   the robot, and a reconnect, the handshake and mode 7 do not either (verified
+   on the bench), so a new session can start with the tracks still running.
 2. **Whitelist frames.** Only build frames that are verified: handshake, modes
    1, 7 and 0x0B, volume 1 to 15, drive and neutral. There must be no builder or
    code path for firmware update, PID, calibration, or on-robot programs. Refuse
@@ -61,6 +64,12 @@ and UI in this repository, and to any code you write against the protocol.
    before connecting to a robot.
 6. **Only one BLE central can connect at a time.** Close phone apps before
    testing.
+7. **Never open a serial monitor, or run any tool that opens the controller's
+   USB port, while the robot can move.** Opening the port resets the ESP32,
+   which drops the BLE link, and the robot keeps its last drive command. This
+   happened on the bench in the first drive test (verified). Capture logs only
+   with the robot stopped, or with the brick off the robot. Do not rely on log
+   capture during a live drive.
 
 ## Reporting a problem
 

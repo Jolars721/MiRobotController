@@ -155,6 +155,37 @@ tracking and numbers, home-pad drop, re-arm). Same file as stage 1
   the firmware yet, and the track mixing is still undefined.
 - Touching the home pad drops the stick at once.
 
+## Stage 4 (the stick drives, `drive` env)
+
+Status: verified on a real robot at 6 % and 20 % caps. Built from the same `stage1.cpp` with
+`-DDRIVE_ENABLED -DDRIVE_CAP_PCT=<n>`. The `stage1` env has no drive path at all
+(checked: the string `tx drive` is absent from its binary).
+
+- **Mixing:** arcade mix, see [PROTOCOL.md](PROTOCOL.md#stick-mixing-controller-side-stage-4).
+  The pure function and its vectors are tested on a PC.
+- **One gate owns every drive frame.** It runs in the BLE task. The UI only
+  publishes the stick as track percents and a held flag.
+  - Frames go out at 5 Hz, only while the stick is held, the link is READY and
+    the UI is not stopped.
+  - UI data older than 400 ms means NEUTRAL (a hung UI cannot keep driving).
+  - A continuous hold longer than 10 s sends NEUTRAL and shows LIFT. Lift the
+    finger and touch again to continue.
+  - A lifted finger, STOP, heartbeat loss, a link drop or session end all send
+    NEUTRAL four times.
+  - Every connect sends NEUTRAL four times after the mode 7 ack, before the
+    stick can arm. Found in the first drive test: after a controller reset the
+    robot's tracks kept running through the reconnect until a NEUTRAL arrived.
+- **Cap:** set by `DRIVE_CAP_PCT` in the `drive` env and applied in
+  `mibot::drive`, below the UI. It was 6 % for the first drive test (stick
+  vectors verified on the robot at 6 %) and was raised to 20 % at V0.0.4 at the
+  project owner's request. Raising it is always a deliberate, separate step.
+- **Observed speed (verified):** at the 20 % cap the robot moves on carpet,
+  but only barely. About 20 % is therefore the minimum cap that moves this
+  robot on carpet. Hard floors and lifted-track tests need less (6 % is a
+  visible creep with the tracks in the air).
+- **On screen:** the splash adds "DRIVE BUILD cap 20%", the stick says LIVE
+  (DRIVE while held) instead of READY, and the bottom line says "stick DRIVES".
+
 ## Open questions
 
 - Exact raw coordinates the home pad reports on this unit, and whether it

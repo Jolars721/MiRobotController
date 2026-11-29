@@ -44,8 +44,13 @@ Discard received frames whose header, trailer or XOR is wrong.
    burst* (see [Telemetry](#telemetry)).
 3. Wait about 3 s, then write **mode 7** (joystick/drive). The robot acknowledges
    with `55 01 05 01 07 ...`.
-4. In mode 7 the robot sends a **heartbeat** about every 225 ms.
-5. Stream **drive frames** while moving, at 4 to 7 Hz (150 to 250 ms intervals
+4. Send **NEUTRAL** (4 times, about 150 ms apart) as soon as mode 7 is
+   acknowledged, before any drive frame. The robot keeps its last drive command
+   across a dropped link, a reconnect, the handshake and mode 7, so a new
+   session can inherit a running robot (verified on the bench: tracks kept
+   running through a controller reset and reconnect until a NEUTRAL arrived).
+5. In mode 7 the robot sends a **heartbeat** about every 225 ms.
+6. Stream **drive frames** while moving, at 4 to 7 Hz (150 to 250 ms intervals
    worked). End with NEUTRAL.
 
 The handshake is needed after every connect, and mode 7 is needed before drive
@@ -119,9 +124,38 @@ pivot left 15 %      55 02 02 00 6d 00 93 00 00 00 00 00 00 00 00 00 00 00 ab aa
 both back 15 %       55 02 02 00 93 00 93 00 00 00 00 00 00 00 00 00 00 00 55 aa
 right tiny rev 6 %   55 02 02 00 88 00 80 00 00 00 00 00 00 00 00 00 00 00 5d aa
 left tiny rev 6 %    55 02 02 00 80 00 88 00 00 00 00 00 00 00 00 00 00 00 5d aa
+stick up 6 %         55 02 02 00 78 00 78 00 00 00 00 00 00 00 00 00 00 00 55 aa   (arcade mix, see below)
+stick down 6 %       55 02 02 00 88 00 88 00 00 00 00 00 00 00 00 00 00 00 55 aa
+stick right 6 %      55 02 02 00 88 00 78 00 00 00 00 00 00 00 00 00 00 00 a5 aa   (= pivot right)
+stick left 6 %       55 02 02 00 78 00 88 00 00 00 00 00 00 00 00 00 00 00 a5 aa   (= pivot left)
+stick up-right 6 %   55 02 02 00 80 00 78 00 00 00 00 00 00 00 00 00 00 00 ad aa   (L fwd 6 %, R stopped)
+stick up-left 6 %    55 02 02 00 78 00 80 00 00 00 00 00 00 00 00 00 00 00 ad aa   (R fwd 6 %, L stopped)
+stick up 20 %        55 02 02 00 66 00 66 00 00 00 00 00 00 00 00 00 00 00 55 aa
+stick down 20 %      55 02 02 00 9a 00 9a 00 00 00 00 00 00 00 00 00 00 00 55 aa
+stick right 20 %     55 02 02 00 9a 00 66 00 00 00 00 00 00 00 00 00 00 00 a9 aa   (= pivot right)
+stick left 20 %      55 02 02 00 66 00 9a 00 00 00 00 00 00 00 00 00 00 00 a9 aa   (= pivot left)
+stick up-right 20 %  55 02 02 00 80 00 66 00 00 00 00 00 00 00 00 00 00 00 b3 aa   (L fwd 20 %, R stopped)
+stick up-left 20 %   55 02 02 00 66 00 80 00 00 00 00 00 00 00 00 00 00 00 b3 aa   (R fwd 20 %, L stopped)
 battery (received)   55 02 06 00 c8 00 00 00 2a ca 00 00 00 00 00 00 00 00 79 aa   (= 10954 mV)
 ports, motors on     55 02 06 00 ca 00 00 00 00 00 00 00 00 2c 2c 00 00 00 9b aa
 ```
+
+## Stick mixing (controller side, stage 4)
+
+How the on-device joystick becomes a drive frame. This is a rule of the
+controller firmware, not something the robot defines.
+
+- Input: stick x (right is positive) and y (forward is positive), each -1 to 1,
+  after a 12 % dead zone.
+- `left = y + x`, `right = y - x`. If either exceeds 1 in size, both are divided
+  by the larger one, which keeps the turn ratio.
+- The result is multiplied by the cap, rounded to a whole percent, then built
+  with the normal drive frame, which clamps again at the 40 % hard cap.
+- Straight right gives left +cap, right -cap, the verified pivot-right frame.
+  Up-right at 45 degrees gives left +cap and right 0, an arc.
+- The stick vectors above are checked on a PC by `test/cpp/test_protocol.cpp`.
+  The mix is *verified* on a PC only. How the robot actually moves under it is
+  *unknown* until tested on hardware.
 
 ## On-robot programs (parked, do not use)
 

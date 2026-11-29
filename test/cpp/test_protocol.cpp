@@ -84,6 +84,26 @@ int main(int argc, char** argv) {
   sent["right tiny rev 6 %"] = [] { return build([](uint8_t* o) { drive(o, 0, -6); }); };
   sent["left tiny rev 6 %"]  = [] { return build([](uint8_t* o) { drive(o, -6, 0); }); };
 
+  // Stick positions at a 6 % cap, through the arcade mix and then drive(). Stage 4 vectors.
+  auto stick = [](float x, float y) {
+    return [x, y] { return build([x, y](uint8_t* o) { int l, r; mixArcade(x, y, 6, l, r); drive(o, l, r, 6); }); };
+  };
+  auto stick20 = [](float x, float y) {
+    return [x, y] { return build([x, y](uint8_t* o) { int l, r; mixArcade(x, y, 20, l, r); drive(o, l, r, 20); }); };
+  };
+  sent["stick up 20 %"]       = stick20(0, 1);
+  sent["stick down 20 %"]     = stick20(0, -1);
+  sent["stick right 20 %"]    = stick20(1, 0);
+  sent["stick left 20 %"]     = stick20(-1, 0);
+  sent["stick up-right 20 %"] = stick20(0.70710678f, 0.70710678f);
+  sent["stick up-left 20 %"]  = stick20(-0.70710678f, 0.70710678f);
+  sent["stick up 6 %"]       = stick(0, 1);
+  sent["stick down 6 %"]     = stick(0, -1);
+  sent["stick right 6 %"]    = stick(1, 0);
+  sent["stick left 6 %"]     = stick(-1, 0);
+  sent["stick up-right 6 %"] = stick(0.70710678f, 0.70710678f);
+  sent["stick up-left 6 %"]  = stick(-0.70710678f, 0.70710678f);
+
   std::map<std::string, std::function<bool(const Frame&)>> received;
   received["battery (received)"] = [](const Frame& f) {
     return verify(f.data(), LEN) && isBattery(f.data()) && batteryMv(f.data()) == 10954; };
@@ -137,6 +157,32 @@ int main(int argc, char** argv) {
     check("drive bytes inside the cap at " + std::to_string(pct) + " %",
           d[4] >= 0x4D && d[4] <= 0xB3 && d[6] >= 0x4D && d[6] <= 0xB3);
   }
+
+  // ---- 2b. stick mixing ----------------------------------------------------------------------
+  auto mix = [](float x, float y, int cap, int& l, int& r) { mixArcade(x, y, cap, l, r); };
+  int l = 0, r = 0;
+  mix(0, 0, 30, l, r);       check("mix centre is 0,0", l == 0 && r == 0);
+  mix(0, 1, 30, l, r);       check("mix up at cap 30 is 30,30", l == 30 && r == 30);
+  mix(1, 0, 30, l, r);       check("mix right at cap 30 is L+30, R-30 (pivot right)", l == 30 && r == -30);
+  mix(-1, 0, 30, l, r);      check("mix left at cap 30 is L-30, R+30 (pivot left)", l == -30 && r == 30);
+  mix(0, -1, 30, l, r);      check("mix down at cap 30 is -30,-30", l == -30 && r == -30);
+  mix(0.5f, 0, 30, l, r);    check("mix half right keeps the turn ratio", l == 15 && r == -15);
+  mix(0, 1, 100, l, r);      check("mix cap is clamped to 40", l == 40 && r == 40);
+  mix(0, 1, -5, l, r);       check("mix negative cap is 0", l == 0 && r == 0);
+  mix(5, 5, 30, l, r);       check("mix input beyond 1 is clamped (up-right arc)", l == 30 && r == 0);
+  // Sweep the whole unit disc: tracks never exceed the cap, and left/right stay mirror images.
+  for (int cap : {6, 12, 30, 40}) {
+    for (int ix = -20; ix <= 20; ix++) for (int iy = -20; iy <= 20; iy++) {
+      float x = ix / 20.0f, y = iy / 20.0f;
+      mix(x, y, cap, l, r);
+      check("mix within cap " + std::to_string(cap), l >= -cap && l <= cap && r >= -cap && r <= cap);
+      int l2, r2; mix(-x, y, cap, l2, r2);
+      check("mix mirror symmetry", l2 == r && r2 == l);
+    }
+  }
+  // A tiny stick must never produce a frame beyond the tracks' cap, and zero is exactly neutral.
+  { Frame z = build([&](uint8_t* o) { int a, b; mixArcade(0, 0, 6, a, b); drive(o, a, b, 6); });
+    check("stick centre builds NEUTRAL", z == neu); }
 
   // ---- 3. receive-side parsing -------------------------------------------------------------
   const uint8_t hello[LEN] = {0x55,0x01,0x04,0x01,0x00,0x08,0x01,0,0,0,0,0,0,0,0,0,0,0,0x58,0xaa};

@@ -88,13 +88,18 @@ Before any commit, scan the diff for the above.
 - Build targets (`firmware/platformio.ini`): `hwtest` (display, touch, home pad
   only) and `stage1` (the controller firmware so far: splash, status strip,
   BLE session, joystick UI). `stage1` is bench-only and has no drive path.
+  `drive` is the same file built with `-DDRIVE_ENABLED -DDRIVE_CAP_PCT=<n>`;
+  it is the only build that can send drive frames. Flash it only under the
+  rules in `docs/SAFETY.md`.
 - The version shown on the splash is `FW_VERSION` in `firmware/src/version.h`.
   The project owner bumps it by hand. Never change it automatically.
 - Display and touch: TFT_eSPI 2.5.43 with the T-Display-S3 parallel setup in
   build flags, SensorLib 0.2.0 (CST816). Touch raw (x, y) maps to landscape as
   `lx = y`, `ly = 170 - x`. The home pad reports raw y of 360.
-- Serial logging: open the port without toggling DTR/RTS. Pulsing them resets
-  the chip, which looks like a firmware glitch (a screen flicker was this).
+- Serial logging: opening the ESP32-S3 USB port resets the chip, even with
+  DTR/RTS set low first. A screen flicker was this. **Never open the port while
+  the robot can move**: the reset drops the BLE link and the robot keeps its last
+  drive command (this happened in the first drive test). See `docs/SAFETY.md`.
 - Every frame sent and received is hex-logged with a millisecond timestamp.
   Read that log before changing BLE behavior.
 - Heartbeat: the robot pauses it for about 1.7 s around each battery frame, so
@@ -102,7 +107,12 @@ Before any commit, scan the diff for the above.
 
 ## Stage status
 
-Stages 0 to 3 (hardware, BLE session, joystick UI that sends nothing) are
-verified on the bench. Next is stage 4, the first live drive frame. It needs the
-track-mixing design agreed first, then the ladder in `docs/SAFETY.md`: lifted
-robot, hand on the power switch, exact bytes shown and confirmed, about 6 % cap.
+Stages 0 to 4 are verified on hardware: display and touch, BLE session, the
+joystick UI, and the `drive` build driving the robot (V0.0.4, cap 20 %, which is
+about the minimum that moves the robot on carpet). Every connect sends NEUTRAL
+first. Keep the ladder in `docs/SAFETY.md` for any change that raises the cap:
+exact frames shown and confirmed, hand on the power switch.
+
+Known open hazard: a link drop or controller reset leaves the robot on its last
+drive command until a NEUTRAL arrives (verified). There is no firmware fix for the
+reboot window; the mitigations are the cap and the robot's power switch.

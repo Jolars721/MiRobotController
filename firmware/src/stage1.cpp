@@ -49,6 +49,20 @@ static volatile int16_t  ackedMode = -1;
 static volatile bool     helloSeen = false;
 static volatile bool     stopRequested = false;
 static volatile bool     stopped = false;    // UI state: stopped, needs re-arm
+#ifdef DRIVE_ENABLED
+// Drive build only (env "drive"). The UI publishes the stick as track percents; the gate in the BLE
+// task is the ONLY code that turns them into drive frames. Packed so L and R update together.
+#ifndef DRIVE_CAP_PCT
+#error "DRIVE_ENABLED needs DRIVE_CAP_PCT (the hard cap for this build, in percent)"
+#endif
+static const uint32_t DRIVE_PERIOD_MS = 200;      // 5 Hz while held (docs: 4 to 7 Hz)
+static const uint32_t DRIVE_STALE_MS = 400;       // UI stick data older than this means NEUTRAL
+static const uint32_t DRIVE_HOLD_LIMIT_MS = 10000;  // continuous hold limit; lift and re-touch to continue
+static volatile uint32_t driveCmd = 0;            // bit 0 held, bits 8..15 L+128, bits 16..23 R+128
+static volatile uint32_t driveCmdMs = 0;          // millis() when the UI last published
+static volatile bool     holdLimitHit = false;    // UI shows LIFT until the finger is lifted
+static volatile bool     driveSending = false;    // UI shows LIVE only while armed; this shows frames flowing
+#endif
 static volatile uint32_t retryCount = 0;
 static volatile uint32_t backoffMs = BACKOFF_MIN_MS;
 
@@ -166,12 +180,56 @@ static bool session() {
   if (!acked) {
     Serial.println("mode 7 not acknowledged");
   } else {
+    // The robot keeps its last drive command across a dropped link, a reconnect, the handshake and
+    // mode 7 (verified on the bench). So every connect ends with NEUTRAL before the stick can arm.
+    Serial.printf("[%lu] mode 7 acked: sending NEUTRAL before arming\n", (unsigned long)millis());
+    sendNeutral(c);
     linkState = L_READY;
     reachedReady = true;
     uint32_t readySince = millis();
+#ifdef DRIVE_ENABLED
+    uint32_t holdStart = 0, lastDriveMs = 0;
+    bool wasDriving = false;
+#endif
     while (c->isConnected()) {
       esp_task_wdt_reset();
-      if (stopRequested) { stopRequested = false; sendNeutral(c); }
+      if (stopRequested) {
+        stopRequested = false;
+#ifdef DRIVE_ENABLED
+        wasDriving = false; driveSending = false;
+#endif
+        sendNeutral(c);
+      }
+#ifdef DRIVE_ENABLED
+      {
+        // The drive gate. Every drive frame in this firmware is built here, capped at DRIVE_CAP_PCT by
+        // mibot::drive (and at 40 % by default). Anything other than a fresh, held, armed stick is NEUTRAL.
+        uint32_t cmd = driveCmd, now = millis();
+        bool held = cmd & 1;
+        bool fresh = (now - driveCmdMs) < DRIVE_STALE_MS;
+        bool want = held && fresh && !stopped && !holdLimitHit;
+        if (!held) holdLimitHit = false;  // a lifted finger clears the hold limit
+        if (want) {
+          if (!wasDriving) { wasDriving = true; holdStart = now; lastDriveMs = 0; }
+          if (now - holdStart > DRIVE_HOLD_LIMIT_MS) {
+            Serial.printf("[%lu] hold limit reached: NEUTRAL, lift and re-touch to continue\n", (unsigned long)now);
+            holdLimitHit = true; wasDriving = false; driveSending = false;
+            sendNeutral(c);
+          } else if (lastDriveMs == 0 || now - lastDriveMs >= DRIVE_PERIOD_MS) {
+            int l = (int)((cmd >> 8) & 0xFF) - 128, r = (int)((cmd >> 16) & 0xFF) - 128;
+            uint8_t df[mibot::LEN];
+            mibot::drive(df, l, r, DRIVE_CAP_PCT);
+            sendFrame(df, "tx drive");
+            lastDriveMs = now; driveSending = true;
+          }
+        } else if (wasDriving) {
+          wasDriving = false; driveSending = false;
+          Serial.printf("[%lu] drive ended (%s): NEUTRAL\n", (unsigned long)now,
+                        !held ? "released" : (!fresh ? "stale UI data" : (stopped ? "stopped" : "hold limit")));
+          sendNeutral(c);
+        }
+      }
+#endif
       uint32_t hb = lastHbMs;
       uint32_t age = hb ? millis() - hb : millis() - readySince;
       if (age > HEARTBEAT_LIMIT_MS) {
@@ -245,7 +303,17 @@ static const int STICK_CX = 160, STICK_CY = 100, STICK_R = 48;
 static const int SPR = 104;  // sprite side, centred on the stick
 static const int SPR_X = STICK_CX - SPR / 2, SPR_Y = STICK_CY - SPR / 2;
 static const float DEADZONE = 0.12f;
+#ifdef DRIVE_ENABLED
+static const int UI_CAP_PCT = DRIVE_CAP_PCT;  // the drive build's hard cap, also the stick's full scale
+#define SENT_NOTE "DRIVE build: see tx drive lines"
+#define STATE_HELD_IDLE (stickHeld ? "DRIVE" : "LIVE")
+static bool uiHoldLimit() { return holdLimitHit; }
+#else
 static const int UI_CAP_PCT = 30;  // UI default cap. The hard cap (40) lives in protocol.h.
+#define SENT_NOTE "nothing sent"
+#define STATE_HELD_IDLE (stickHeld ? "HELD" : "READY")
+static bool uiHoldLimit() { return false; }
+#endif
 static const uint16_t GREY = 0x7BEF;
 
 // Stage 3: the stick tracks the finger and shows numbers, but NOTHING is sent.
@@ -280,6 +348,12 @@ static void splash() {
   tft.drawString("MiRobot Controller", 160, 70, 4);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
   tft.drawString(FW_VERSION, 160, 108, 4);
+#ifdef DRIVE_ENABLED
+  char cap[40];
+  snprintf(cap, sizeof cap, "DRIVE BUILD  cap %d%%", DRIVE_CAP_PCT);
+  tft.setTextColor(TFT_ORANGE, TFT_BLACK);
+  tft.drawString(cap, 160, 146, 2);
+#endif
   tft.setTextDatum(TL_DATUM);
 }
 
@@ -321,7 +395,12 @@ static bool drawStatic(bool force) {
   // Bottom line.
   tft.setTextColor(TFT_YELLOW, TFT_BLACK);
   tft.drawString(stopped ? "touch to re-arm"
-                         : (needsTouchToConnect() ? "touch to connect" : "stick sends nothing"),
+                         : (needsTouchToConnect() ? "touch to connect"
+#ifdef DRIVE_ENABLED
+                                                  : "stick DRIVES"),
+#else
+                                                  : "stick sends nothing"),
+#endif
                  6, 152, 2);
   tft.drawString("STOP: home pad", 196, 152, 2);
   return true;
@@ -347,7 +426,7 @@ static void drawStick() {
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString("STICK", 226, 34, 2);
   tft.setTextColor(armed ? TFT_CYAN : GREY, TFT_BLACK);
-  tft.drawString(!armed ? "INERT" : (stickHeld ? "HELD" : "READY"), 226, 54, 4);
+  tft.drawString(!armed ? "INERT" : (uiHoldLimit() ? "LIFT" : STATE_HELD_IDLE), 226, 54, 4);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   float mag = sqrtf(stickX * stickX + stickY * stickY);
   if (mag > 1.0f) mag = 1.0f;
@@ -379,11 +458,11 @@ static void updateStick(bool down, bool edge, int lx, int ly) {
     static uint32_t lastLog = 0;
     if (millis() - lastLog > 200) {
       lastLog = millis();
-      Serial.printf("[%lu] stick x=%+.2f y=%+.2f (nothing sent)\n", (unsigned long)millis(), stickX, stickY);
+      Serial.printf("[%lu] stick x=%+.2f y=%+.2f (%s)\n", (unsigned long)millis(), stickX, stickY, SENT_NOTE);
     }
   } else {
     knobDx = knobDy = 0; stickX = stickY = 0;  // spring back to centre
-    if (wasHeld) Serial.printf("[%lu] stick released (NEUTRAL would be sent, nothing sent in stage 3)\n", (unsigned long)millis());
+    if (wasHeld) Serial.printf("[%lu] stick released (%s)\n", (unsigned long)millis(), SENT_NOTE);
   }
 }
 
@@ -447,13 +526,22 @@ void loop() {
     }
   }
   updateStick(down, edge, lx, ly);
+#ifdef DRIVE_ENABLED
+  {
+    // Publish the stick as track percents. The UI never builds frames; the gate in the BLE task does.
+    int l = 0, r = 0;
+    if (stickHeld) mibot::mixArcade(stickX, stickY, DRIVE_CAP_PCT, l, r);
+    driveCmd = (stickHeld ? 1u : 0u) | ((uint32_t)(l + 128) << 8) | ((uint32_t)(r + 128) << 16);
+    driveCmdMs = millis();
+  }
+#endif
 
   static uint32_t lastDraw = 0;
   static int32_t lastStickKey = -1;
   if (millis() - lastDraw > 30) {
     lastDraw = millis();
     if (drawStatic(false)) lastStickKey = -1;  // a full redraw wiped the stick area
-    int32_t key = (stickArmed() ? 1 : 0) | (stickHeld ? 2 : 0) | ((int)knobDx + 64) << 2 | ((int)knobDy + 64) << 10;
+    int32_t key = (stickArmed() ? 1 : 0) | (stickHeld ? 2 : 0) | (uiHoldLimit() ? 1 << 20 : 0) | ((int)knobDx + 64) << 2 | ((int)knobDy + 64) << 10;
     if (key != lastStickKey) { lastStickKey = key; drawStick(); }
   }
   delay(5);

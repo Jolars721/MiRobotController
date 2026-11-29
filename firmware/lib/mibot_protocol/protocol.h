@@ -42,6 +42,21 @@ inline void drive(uint8_t out[LEN], int leftPct, int rightPct, int capPct = 40) 
   uint8_t p[3] = { pctToByte(clampPct(rightPct)), 0x00, pctToByte(clampPct(leftPct)) };
   makeFrame(out, 0x02, 0x02, 0x00, p, 3);
 }
+// Arcade mix: stick (x right+, y forward+, each -1..1, already dead-zoned) to track percents.
+// left = y + x, right = y - x; if either exceeds 1 both are divided by the larger so the turn
+// ratio is kept. The result is scaled by capPct (itself clamped to 0..40) and rounded.
+// Straight right gives left +cap, right -cap, which is the verified pivot-right frame.
+inline void mixArcade(float x, float y, int capPct, int& leftPct, int& rightPct) {
+  auto clampUnit = [](float v) { return v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v); };
+  auto absf = [](float v) { return v < 0 ? -v : v; };
+  int cap = capPct < 0 ? 0 : (capPct > 40 ? 40 : capPct);
+  x = clampUnit(x); y = clampUnit(y);
+  float l = y + x, r = y - x;
+  float m = absf(l) > absf(r) ? absf(l) : absf(r);
+  if (m > 1.0f) { l /= m; r /= m; }
+  auto toPct = [cap](float v) { float s = v * cap; return (int)(s + (s >= 0 ? 0.5f : -0.5f)); };
+  leftPct = toPct(l); rightPct = toPct(r);
+}
 inline void neutral(uint8_t out[LEN]) { const uint8_t p[3] = { STOP, 0x00, STOP }; makeFrame(out, 0x02, 0x02, 0x00, p, 3); }
 
 // Received frames
