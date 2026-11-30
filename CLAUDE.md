@@ -88,8 +88,10 @@ Before any commit, scan the diff for the above.
 - Build targets (`firmware/platformio.ini`): `hwtest` (display, touch, home pad
   only) and `stage1` (the controller firmware so far: splash, status strip,
   BLE session, joystick UI). `stage1` is bench-only and has no drive path.
-  `drive` is the same file built with `-DDRIVE_ENABLED -DDRIVE_CAP_PCT=<n>`;
-  it is the only build that can send drive frames. Flash it only under the
+  `drive` is the same file built with `-DDRIVE_ENABLED -DDRIVE_CAP_PCT=<n>`
+  (`<n>` is the boot cap and must be a step in `mibot::CAP_STEPS`: 5, 10, 20, 30,
+  40; the cap is changed on the device from there); it is the only build that can
+  send drive frames. Flash it only under the
   rules in `docs/SAFETY.md`.
 - The version shown on the splash is `FW_VERSION` in `firmware/src/version.h`.
   The project owner bumps it by hand. Never change it automatically.
@@ -107,12 +109,20 @@ Before any commit, scan the diff for the above.
 
 ## Stage status
 
-Stages 0 to 4 are verified on hardware: display and touch, BLE session, the
-joystick UI, and the `drive` build driving the robot (V0.0.4, cap 20 %, which is
-about the minimum that moves the robot on carpet). Every connect sends NEUTRAL
-first. Keep the ladder in `docs/SAFETY.md` for any change that raises the cap:
+Stages 0 to 5 are verified on hardware: display and touch, BLE session, the
+joystick UI, the `drive` build driving the robot, and the on-device speed cap
+(V0.0.5: steps of 5, 10, 20, 30 and 40 %, boot cap 20 %, which is about the
+minimum that moves the robot on carpet; tap to lower, 0.5 s hold to raise one
+step). Every connect sends NEUTRAL first. Keep the ladder in `docs/SAFETY.md` for any change that raises the cap:
 exact frames shown and confirmed, hand on the power switch.
 
 Known open hazard: a link drop or controller reset leaves the robot on its last
 drive command until a NEUTRAL arrives (verified). There is no firmware fix for the
 reboot window; the mitigations are the cap and the robot's power switch.
+
+Accepted limitation: link-drop and reset hardening (a bounded NEUTRAL-only
+recovery connect, a "robot may still be moving" banner, a reset-reason line, a
+controller low-battery warning, an interlock relay) was considered and
+deliberately not built. The owner accepts the current level of safety for this
+small hobby robot, which can be unplugged at any time. Do not add that work
+unprompted. If the cap is raised or the robot changes, revisit it.

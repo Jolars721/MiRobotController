@@ -97,6 +97,14 @@ int main(int argc, char** argv) {
   sent["stick left 20 %"]     = stick20(-1, 0);
   sent["stick up-right 20 %"] = stick20(0.70710678f, 0.70710678f);
   sent["stick up-left 20 %"]  = stick20(-0.70710678f, 0.70710678f);
+  // Forward at every selectable cap step (stage 5). 20 % is covered by "stick up 20 %" above.
+  auto fwd = [](int cap) {
+    return [cap] { return build([cap](uint8_t* o) { int l, r; mixArcade(0, 1, cap, l, r); drive(o, l, r, cap); }); };
+  };
+  sent["stick up 5 %"]        = fwd(5);
+  sent["stick up 10 %"]       = fwd(10);
+  sent["stick up 30 %"]       = fwd(30);
+  sent["stick up 40 %"]       = fwd(40);
   sent["stick up 6 %"]       = stick(0, 1);
   sent["stick down 6 %"]     = stick(0, -1);
   sent["stick right 6 %"]    = stick(1, 0);
@@ -183,6 +191,22 @@ int main(int argc, char** argv) {
   // A tiny stick must never produce a frame beyond the tracks' cap, and zero is exactly neutral.
   { Frame z = build([&](uint8_t* o) { int a, b; mixArcade(0, 0, 6, a, b); drive(o, a, b, 6); });
     check("stick centre builds NEUTRAL", z == neu); }
+
+  // ---- 2c. cap steps (stage 5) -----------------------------------------------------------------
+  check("cap default is a step", isCapStep(CAP_DEFAULT) && CAP_DEFAULT == 20);
+  check("top step equals the hard cap", CAP_STEPS[CAP_STEP_COUNT - 1] == 40);
+  check("steps ascend", CAP_STEPS[0] == 5 && CAP_STEPS[1] == 10 && CAP_STEPS[2] == 20 && CAP_STEPS[3] == 30);
+  check("step up 5->10->20->30->40", capStepUp(5) == 10 && capStepUp(10) == 20 && capStepUp(20) == 30 && capStepUp(30) == 40);
+  check("step up stops at 40", capStepUp(40) == 40 && capStepUp(1000) == 40);
+  check("step down 40->30->20->10->5", capStepDown(40) == 30 && capStepDown(30) == 20 && capStepDown(20) == 10 && capStepDown(10) == 5);
+  check("step down stops at 5", capStepDown(5) == 5 && capStepDown(-3) == 5 && capStepDown(0) == 5);
+  check("step up from an off-step value goes to the next step", capStepUp(6) == 10 && capStepUp(25) == 30);
+  check("step down from an off-step value goes to the lower step", capStepDown(25) == 20 && capStepDown(6) == 5);
+  for (int c = -5; c <= 100; c++) {
+    check("step up always lands on a step", isCapStep(capStepUp(c)));
+    check("step down always lands on a step", isCapStep(capStepDown(c)));
+    check("step up never lowers inside range", capStepUp(c) >= (c > 40 ? 40 : c) || c < 5);
+  }
 
   // ---- 3. receive-side parsing -------------------------------------------------------------
   const uint8_t hello[LEN] = {0x55,0x01,0x04,0x01,0x00,0x08,0x01,0,0,0,0,0,0,0,0,0,0,0,0x58,0xaa};

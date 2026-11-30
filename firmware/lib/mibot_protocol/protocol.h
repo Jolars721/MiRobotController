@@ -57,6 +57,16 @@ inline void mixArcade(float x, float y, int capPct, int& leftPct, int& rightPct)
   auto toPct = [cap](float v) { float s = v * cap; return (int)(s + (s >= 0 ? 0.5f : -0.5f)); };
   leftPct = toPct(l); rightPct = toPct(r);
 }
+// Speed-cap steps the controller UI may select. 40 is the protocol hard cap and the top step.
+// Kept deliberately coarse: below about 20 % the robot does not move on carpet.
+constexpr int CAP_STEPS[] = { 5, 10, 20, 30, 40 };
+constexpr int CAP_STEP_COUNT = 5;
+constexpr int CAP_DEFAULT = 20;                       // boot value; the last-used cap is not remembered
+inline bool isCapStep(int cap) { for (int i = 0; i < CAP_STEP_COUNT; i++) if (CAP_STEPS[i] == cap) return true; return false; }
+// Smallest step above cap (stays at the top). Any cap value is accepted.
+inline int capStepUp(int cap) { for (int i = 0; i < CAP_STEP_COUNT; i++) if (CAP_STEPS[i] > cap) return CAP_STEPS[i]; return CAP_STEPS[CAP_STEP_COUNT - 1]; }
+// Largest step below cap (stays at the bottom).
+inline int capStepDown(int cap) { for (int i = CAP_STEP_COUNT - 1; i >= 0; i--) if (CAP_STEPS[i] < cap) return CAP_STEPS[i]; return CAP_STEPS[0]; }
 inline void neutral(uint8_t out[LEN]) { const uint8_t p[3] = { STOP, 0x00, STOP }; makeFrame(out, 0x02, 0x02, 0x00, p, 3); }
 
 // Received frames

@@ -31,7 +31,7 @@ before sending anything to a real robot.
 | Battery voltage, volume read/write, motor-port presence | Verified on hardware |
 | Host-side move sequences (timed drive steps) | Verified (PC tool) |
 | C++ protocol header (`firmware/lib/mibot_protocol`) | Passes host tests on a PC. Not yet built for an ESP32 or run on hardware. |
-| ESP32-S3 firmware (`drive` build, V0.0.4) | On-device joystick drives the robot over BLE: tank-style arcade mix, cap 20 %, STOP on the touch home pad, NEUTRAL on every connect. **Verified on a robot** (display, touch, BLE session, stick drive at 6 % and 20 %). Plan in [docs/UI.md](docs/UI.md). |
+| ESP32-S3 firmware (`drive` build, V0.0.5) | On-device joystick drives the robot over BLE: arcade mix, speed cap selectable on the device (5, 10, 20, 30, 40 %; boots at 20 %), STOP on the touch home pad, NEUTRAL on every connect. **Verified on a robot.** Plan in [docs/UI.md](docs/UI.md). |
 | On-robot downloaded programs | Parked: behavior not understood, unsafe to use |
 | Firmware update, balance/PID, calibration modes | Deliberately not implemented. Never send. |
 

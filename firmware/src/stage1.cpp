@@ -53,7 +53,7 @@ static volatile bool     stopped = false;    // UI state: stopped, needs re-arm
 // Drive build only (env "drive"). The UI publishes the stick as track percents; the gate in the BLE
 // task is the ONLY code that turns them into drive frames. Packed so L and R update together.
 #ifndef DRIVE_CAP_PCT
-#error "DRIVE_ENABLED needs DRIVE_CAP_PCT (the hard cap for this build, in percent)"
+#error "DRIVE_ENABLED needs DRIVE_CAP_PCT (the boot cap for this build, in percent; it must be one of the cap steps)"
 #endif
 static const uint32_t DRIVE_PERIOD_MS = 200;      // 5 Hz while held (docs: 4 to 7 Hz)
 static const uint32_t DRIVE_STALE_MS = 400;       // UI stick data older than this means NEUTRAL
@@ -62,6 +62,9 @@ static volatile uint32_t driveCmd = 0;            // bit 0 held, bits 8..15 L+12
 static volatile uint32_t driveCmdMs = 0;          // millis() when the UI last published
 static volatile bool     holdLimitHit = false;    // UI shows LIFT until the finger is lifted
 static volatile bool     driveSending = false;    // UI shows LIVE only while armed; this shows frames flowing
+// Stage 5: the cap is a runtime value, always one of mibot::CAP_STEPS. Boots at DRIVE_CAP_PCT (or
+// the default if that is not a step) and is NOT remembered across resets. Only the UI changes it, never while the stick is held.
+static volatile int      driveCapPct = DRIVE_CAP_PCT;
 #endif
 static volatile uint32_t retryCount = 0;
 static volatile uint32_t backoffMs = BACKOFF_MIN_MS;
@@ -202,7 +205,7 @@ static bool session() {
       }
 #ifdef DRIVE_ENABLED
       {
-        // The drive gate. Every drive frame in this firmware is built here, capped at DRIVE_CAP_PCT by
+        // The drive gate. Every drive frame in this firmware is built here, capped at the current cap step by
         // mibot::drive (and at 40 % by default). Anything other than a fresh, held, armed stick is NEUTRAL.
         uint32_t cmd = driveCmd, now = millis();
         bool held = cmd & 1;
@@ -218,7 +221,9 @@ static bool session() {
           } else if (lastDriveMs == 0 || now - lastDriveMs >= DRIVE_PERIOD_MS) {
             int l = (int)((cmd >> 8) & 0xFF) - 128, r = (int)((cmd >> 16) & 0xFF) - 128;
             uint8_t df[mibot::LEN];
-            mibot::drive(df, l, r, DRIVE_CAP_PCT);
+            int cap = driveCapPct;
+            if (!mibot::isCapStep(cap)) cap = mibot::CAP_STEPS[0];  // never trust the UI value: fall to the lowest step
+            mibot::drive(df, l, r, cap);
             sendFrame(df, "tx drive");
             lastDriveMs = now; driveSending = true;
           }
@@ -304,12 +309,12 @@ static const int SPR = 104;  // sprite side, centred on the stick
 static const int SPR_X = STICK_CX - SPR / 2, SPR_Y = STICK_CY - SPR / 2;
 static const float DEADZONE = 0.12f;
 #ifdef DRIVE_ENABLED
-static const int UI_CAP_PCT = DRIVE_CAP_PCT;  // the drive build's hard cap, also the stick's full scale
+static int uiCap() { return driveCapPct; }  // the current cap step, also the stick's full scale
 #define SENT_NOTE "DRIVE build: see tx drive lines"
 #define STATE_HELD_IDLE (stickHeld ? "DRIVE" : "LIVE")
 static bool uiHoldLimit() { return holdLimitHit; }
 #else
-static const int UI_CAP_PCT = 30;  // UI default cap. The hard cap (40) lives in protocol.h.
+static int uiCap() { return 30; }  // fixed in the stage1 build (it sends nothing)
 #define SENT_NOTE "nothing sent"
 #define STATE_HELD_IDLE (stickHeld ? "HELD" : "READY")
 static bool uiHoldLimit() { return false; }
@@ -325,6 +330,65 @@ static bool stickArmed() { return linkState == L_READY && !stopped; }
 static bool needsTouchToConnect() {
   return linkState == L_IDLE || linkState == L_FAILED || linkState == L_LOST;
 }
+
+#ifdef DRIVE_ENABLED
+// Stage 5: cap buttons under the cap value. Lowering is a tap and takes effect at once. Raising is a
+// press-and-hold of CAP_RAISE_HOLD_MS that takes ONE step; the finger must lift and press again for
+// the next step. Locked while the stick is held. Sliding a finger onto a button does nothing.
+static const int BTN_Y = 76, BTN_H = 32, BTN_W = 44, BTN_MINUS_X = 4, BTN_PLUS_X = 52;
+static const uint32_t CAP_RAISE_HOLD_MS = 500;
+static uint32_t plusHoldStart = 0;  // millis() when a press on + began, 0 = not pressing
+static bool plusConsumed = false;   // this press already took its step
+static bool inRect(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && x < rx + rw && y >= ry && y < ry + rh; }
+static bool inMinus(int x, int y) { return inRect(x, y, BTN_MINUS_X, BTN_Y, BTN_W, BTN_H); }
+static bool inPlus(int x, int y)  { return inRect(x, y, BTN_PLUS_X, BTN_Y, BTN_W, BTN_H); }
+static bool capBtnTouch(int x, int y) { return inMinus(x, y) || inPlus(x, y); }
+
+static void handleCapButtons(bool down, bool edge, int lx, int ly) {
+  if (stickHeld) { plusHoldStart = 0; plusConsumed = false; return; }
+  bool inM = down && inMinus(lx, ly), inP = down && inPlus(lx, ly);
+  if (edge && inM) {
+    int c = mibot::capStepDown(driveCapPct);
+    if (c != driveCapPct) { driveCapPct = c; Serial.printf("[%lu] cap lowered to %d%%\n", (unsigned long)millis(), c); }
+  }
+  if (edge && inP) {
+    plusHoldStart = millis(); plusConsumed = false;
+  } else if (!inP) {
+    plusHoldStart = 0; plusConsumed = false;  // lifted or slid off: the next press starts fresh
+  } else if (plusHoldStart && !plusConsumed && millis() - plusHoldStart >= CAP_RAISE_HOLD_MS) {
+    int c = mibot::capStepUp(driveCapPct);
+    if (c != driveCapPct) { driveCapPct = c; Serial.printf("[%lu] cap raised to %d%%\n", (unsigned long)millis(), c); }
+    plusConsumed = true;  // needs a release and a new press for the next step
+  }
+}
+
+static int capBtnKey() {
+  int prog = (plusHoldStart && !plusConsumed) ? (int)(min((uint32_t)(millis() - plusHoldStart), CAP_RAISE_HOLD_MS) / 50) + 1 : 0;
+  return driveCapPct | (stickHeld ? 1 << 8 : 0) | (prog << 9);
+}
+
+static void drawCapButtons() {
+  int cap = driveCapPct;
+  bool canDown = !stickHeld && cap > mibot::CAP_STEPS[0];
+  bool canUp = !stickHeld && cap < mibot::CAP_STEPS[mibot::CAP_STEP_COUNT - 1];
+  tft.setTextDatum(MC_DATUM);
+  tft.fillRect(BTN_MINUS_X, BTN_Y, BTN_W, BTN_H, TFT_BLACK);
+  tft.drawRect(BTN_MINUS_X, BTN_Y, BTN_W, BTN_H, canDown ? TFT_WHITE : GREY);
+  tft.setTextColor(canDown ? TFT_WHITE : GREY);  // single colour: transparent background
+  tft.drawString("-", BTN_MINUS_X + BTN_W / 2, BTN_Y + BTN_H / 2, 4);
+  tft.fillRect(BTN_PLUS_X, BTN_Y, BTN_W, BTN_H, TFT_BLACK);
+  if (plusHoldStart && !plusConsumed) {  // hold progress fills the button left to right
+    uint32_t held = min((uint32_t)(millis() - plusHoldStart), CAP_RAISE_HOLD_MS);
+    tft.fillRect(BTN_PLUS_X + 1, BTN_Y + 1, (int)((BTN_W - 2) * held / CAP_RAISE_HOLD_MS), BTN_H - 2, 0x0410);
+  }
+  tft.drawRect(BTN_PLUS_X, BTN_Y, BTN_W, BTN_H, canUp ? TFT_WHITE : GREY);
+  tft.setTextColor(canUp ? TFT_WHITE : GREY);
+  tft.drawString("+", BTN_PLUS_X + BTN_W / 2, BTN_Y + BTN_H / 2, 4);
+  tft.setTextDatum(TL_DATUM);
+}
+#else
+static bool capBtnTouch(int, int) { return false; }
+#endif
 
 static const char *linkText(LinkState_t l) {
   switch (l) {
@@ -350,7 +414,7 @@ static void splash() {
   tft.drawString(FW_VERSION, 160, 108, 4);
 #ifdef DRIVE_ENABLED
   char cap[40];
-  snprintf(cap, sizeof cap, "DRIVE BUILD  cap %d%%", DRIVE_CAP_PCT);
+  snprintf(cap, sizeof cap, "DRIVE BUILD  cap %d%%", (int)driveCapPct);
   tft.setTextColor(TFT_ORANGE, TFT_BLACK);
   tft.drawString(cap, 160, 146, 2);
 #endif
@@ -364,9 +428,9 @@ static bool drawStatic(bool force) {
   uint32_t hb = lastHbMs;
   uint32_t hbAge = hb ? millis() - hb : 0;
   char cur[128];
-  snprintf(cur, sizeof cur, "%d|%d|%lu|%d|%d|%d", (int)linkState, (int)stopped, (unsigned long)batteryMv,
+  snprintf(cur, sizeof cur, "%d|%d|%lu|%d|%d|%d|%d", (int)linkState, (int)stopped, (unsigned long)batteryMv,
            helloVol, (linkState == L_READY) ? (hb ? (hbAge < HEARTBEAT_LIMIT_MS ? 1 : 2) : 0) : 3,
-           (int)(retryCount % 1000));
+           (int)(retryCount % 1000), uiCap());
   if (!force && strcmp(cur, last) == 0) return false;
   strcpy(last, cur);
 
@@ -384,13 +448,21 @@ static bool drawStatic(bool force) {
   // Left column: cap, volume, retries.
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString("CAP", 6, 34, 2);
-  snprintf(b, sizeof b, "%d%%", UI_CAP_PCT);
+  snprintf(b, sizeof b, "%d%%", uiCap());
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
-  tft.drawString(b, 6, 52, 4);
+#ifdef DRIVE_ENABLED
+  const int capValY = 46, volY = 112, tryY = 130;  // room for the - and + buttons at y 76 to 108
+#else
+  const int capValY = 52, volY = 96, tryY = 116;
+#endif
+  tft.drawString(b, 6, capValY, 4);
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
-  if (helloVol >= 0) { snprintf(b, sizeof b, "VOL %d", helloVol); tft.drawString(b, 6, 96, 2); }
+  if (helloVol >= 0) { snprintf(b, sizeof b, "VOL %d", helloVol); tft.drawString(b, 6, volY, 2); }
   snprintf(b, sizeof b, "TRY %lu", (unsigned long)retryCount);
-  tft.drawString(b, 6, 116, 2);
+  tft.drawString(b, 6, tryY, 2);
+#ifdef DRIVE_ENABLED
+  drawCapButtons();
+#endif
 
   // Bottom line.
   tft.setTextColor(TFT_YELLOW, TFT_BLACK);
@@ -433,7 +505,7 @@ static void drawStick() {
   char b[24];
   snprintf(b, sizeof b, "x %+.2f", stickX); tft.drawString(b, 226, 96, 2);
   snprintf(b, sizeof b, "y %+.2f", stickY); tft.drawString(b, 226, 116, 2);
-  snprintf(b, sizeof b, "out %d%%", (int)(mag * UI_CAP_PCT + 0.5f)); tft.drawString(b, 226, 136, 2);
+  snprintf(b, sizeof b, "out %d%%", (int)(mag * uiCap() + 0.5f)); tft.drawString(b, 226, 136, 2);
 }
 
 // Turns the current touch into stick state. Normalised output only: the UI never builds frames.
@@ -467,6 +539,10 @@ static void updateStick(bool down, bool edge, int lx, int ly) {
 }
 
 void setup() {
+#ifdef DRIVE_ENABLED
+  // Boot cap: DRIVE_CAP_PCT if it is a valid step, else the protocol default. Never remembered.
+  if (!mibot::isCapStep(DRIVE_CAP_PCT)) driveCapPct = mibot::CAP_DEFAULT;
+#endif
   Serial.begin(115200);
   pinMode(PIN_POWER_ON, OUTPUT); digitalWrite(PIN_POWER_ON, HIGH);
   pinMode(TFT_BL, OUTPUT); digitalWrite(TFT_BL, HIGH);
@@ -487,7 +563,11 @@ void setup() {
   esp_task_wdt_init(WDT_S, true);  // panic and reboot on a hang
   esp_task_wdt_add(nullptr);       // this (loop) task
   xTaskCreatePinnedToCore(bleTask, "ble", 8192, nullptr, 1, nullptr, 0);
+#ifdef DRIVE_ENABLED
+  Serial.printf("[%lu] %s started (DRIVE build, boot cap %d%%)\n", (unsigned long)millis(), FW_VERSION, (int)driveCapPct);
+#else
   Serial.printf("[%lu] %s started (bench only, no drive path)\n", (unsigned long)millis(), FW_VERSION);
+#endif
   drawStatic(true);
   drawStick();
   Serial.printf("[%lu] first draw done\n", (unsigned long)millis());
@@ -513,7 +593,7 @@ void loop() {
       down = true;
       lx = ty[0];
       ly = constrain(170 - tx[0], 0, 169);
-      if (edge) {
+      if (edge && !capBtnTouch(lx, ly)) {  // a press on a cap button is only a cap press
         if (stopped) {
           stopped = false;  // deliberate re-arm: this touch does not also start a drag
           down = false;
@@ -527,10 +607,11 @@ void loop() {
   }
   updateStick(down, edge, lx, ly);
 #ifdef DRIVE_ENABLED
+  handleCapButtons(down, edge, lx, ly);
   {
     // Publish the stick as track percents. The UI never builds frames; the gate in the BLE task does.
     int l = 0, r = 0;
-    if (stickHeld) mibot::mixArcade(stickX, stickY, DRIVE_CAP_PCT, l, r);
+    if (stickHeld) mibot::mixArcade(stickX, stickY, driveCapPct, l, r);
     driveCmd = (stickHeld ? 1u : 0u) | ((uint32_t)(l + 128) << 8) | ((uint32_t)(r + 128) << 16);
     driveCmdMs = millis();
   }
@@ -540,7 +621,13 @@ void loop() {
   static int32_t lastStickKey = -1;
   if (millis() - lastDraw > 30) {
     lastDraw = millis();
+#ifdef DRIVE_ENABLED
+    static int lastBtnKey = -1;
+    if (drawStatic(false)) { lastStickKey = -1; lastBtnKey = capBtnKey(); }  // a full redraw wiped the stick area
+    else if (capBtnKey() != lastBtnKey) { lastBtnKey = capBtnKey(); drawCapButtons(); }
+#else
     if (drawStatic(false)) lastStickKey = -1;  // a full redraw wiped the stick area
+#endif
     int32_t key = (stickArmed() ? 1 : 0) | (stickHeld ? 2 : 0) | (uiHoldLimit() ? 1 << 20 : 0) | ((int)knobDx + 64) << 2 | ((int)knobDy + 64) << 10;
     if (key != lastStickKey) { lastStickKey = key; drawStick(); }
   }

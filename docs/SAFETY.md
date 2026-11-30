@@ -36,7 +36,10 @@ and UI in this repository, and to any code you write against the protocol.
    volume 0.
 3. **Cap speed.** Default cap 40 %. A lower default (about 30 %) is better for a
    UI. Raising the cap should need a deliberate, separate action. Around 6 % is
-   a barely visible creep. 12 to 15 % is slow and clearly visible.
+   a barely visible creep. 12 to 15 % is slow and clearly visible. On carpet
+   about 20 % is the least that moves the robot. The on-device UI uses steps of
+   5, 10, 20, 30 and 40 %, boots at 20 %, lowers with a tap and raises with a
+   0.5 s press-and-hold, one step per press.
 4. **Cap time** for scripted motion: 10 s per step and 60 s total.
 5. **Dead-man control.** Send drive frames only while the user is actively
    holding the control. On release, send NEUTRAL immediately.
@@ -70,6 +73,20 @@ and UI in this repository, and to any code you write against the protocol.
    happened on the bench in the first drive test (verified). Capture logs only
    with the robot stopped, or with the brick off the robot. Do not rely on log
    capture during a live drive.
+
+## Known limitations of the controller firmware
+
+- If the BLE link drops, or the controller resets, while the robot is driving,
+  the robot keeps its last drive command until a NEUTRAL arrives. The firmware
+  sends NEUTRAL on every new connect, but it cannot send anything while it is
+  down or reconnecting. Nothing in the firmware recovers automatically from a
+  drop.
+- Mitigations in place: a low speed cap, the 10 s hold limit, NEUTRAL on every
+  connect, and the robot's own power switch.
+- Not implemented, by choice: a bounded NEUTRAL-only recovery connect after a
+  drop or reset, a "robot may still be moving" banner, controller low-battery
+  warning, and a hardware interlock. Anyone using this firmware on a robot that
+  is heavier, faster or more dangerous than this small one should add them.
 
 ## Reporting a problem
 

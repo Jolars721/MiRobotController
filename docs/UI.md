@@ -186,6 +186,29 @@ Status: verified on a real robot at 6 % and 20 % caps. Built from the same `stag
 - **On screen:** the splash adds "DRIVE BUILD cap 20%", the stick says LIVE
   (DRIVE while held) instead of READY, and the bottom line says "stick DRIVES".
 
+## Stage 5 (speed cap on the device, `drive` env)
+
+Status: verified on a real robot (V0.0.5): tap to lower, 0.5 s hold to raise one step, one step per press, buttons inert during a drive, "out" tracks the cap. No issues seen by the project owner.
+
+- **Steps:** 5, 10, 20, 30 and 40 %. Deliberately coarse, because below about
+  20 % the robot does not move on carpet. 40 % is the protocol hard cap and the
+  top step. The step functions live in `protocol.h` and are tested on a PC.
+- **Boot:** the cap starts at 20 % (`DRIVE_CAP_PCT`, which must be a step) and is
+  never remembered across a reset.
+- **Lowering:** tap "-" under the cap value. One tap is one step, at once.
+- **Raising:** press and hold "+" for 0.5 s. A fill bar shows the progress. That
+  takes **one** step. The finger must lift and press again for the next step.
+  Sliding a finger onto a button does nothing.
+- **Locked while the stick is held**, and a press on a cap button never counts
+  as a connect or re-arm touch.
+- **Scale:** full stick deflection always equals the current cap, and the "out"
+  number follows it. STOP does not change the cap.
+- **Layers:** the UI changes the cap value. The gate re-checks that it is a
+  valid step on every frame (an invalid value falls to 5 %), `mibot::drive`
+  clamps to it, and the protocol layer still clamps at 40 %.
+- **Left column layout** (drive build): CAP label, value, "-" and "+" buttons,
+  then VOL and TRY.
+
 ## Open questions
 
 - Exact raw coordinates the home pad reports on this unit, and whether it
