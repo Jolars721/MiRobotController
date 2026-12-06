@@ -63,7 +63,9 @@ class TestDocVectors(unittest.TestCase):
 
     def test_every_doc_vector_is_covered(self):
         covered = set(SENT) | set(RECEIVED)
-        self.assertEqual(set(self.vectors), covered,
+        # Stick-mixing vectors are controller-side only; test/cpp covers them.
+        documented = {k for k in self.vectors if not k.startswith("stick ")}
+        self.assertEqual(documented, covered,
                          "docs/PROTOCOL.md and this test disagree on the list of vectors")
 
     def test_sent_frames_match_docs(self):

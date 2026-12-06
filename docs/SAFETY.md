@@ -7,8 +7,9 @@ and UI in this repository, and to any code you write against the protocol.
 ## Hazards
 
 1. **The robot latches its last drive command.** There is no timeout, and
-   disconnecting does not stop it. If the link drops mid-move, assume the robot
-   keeps moving. This case has not been tested, so no behavior is documented.
+   disconnecting does not stop it. If the link drops mid-move, or the controller
+   resets, the robot keeps moving (verified on the bench) until a NEUTRAL
+   arrives.
 2. **A wrong byte can mean full speed.** In a drive frame, `0x80` is stopped,
    values below it are forward (`0x00` is full speed) and values above it are
    reverse (`0xFF` is full speed). A frame with a motor byte of `0x00` is not

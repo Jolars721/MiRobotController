@@ -11,8 +11,9 @@ This repository has two goals:
 2. **Working firmware** that drives the robot from a specific ESP32-S3 touch
    display board, without the vendor app or a phone.
 
-> **Project status: early.** The protocol notes are verified on hardware.
-> The firmware has not been written or run yet. See [Status](#status).
+> **Project status: early.** The protocol notes and the ESP32-S3 controller
+> firmware (V0.0.5) are verified on one small robot. Volume and mode controls
+> on the device are not built yet. See [Status](#status).
 
 ## Read this first: safety
 
@@ -22,6 +23,12 @@ switch within reach, test with the robot lifted off the ground, and always end
 movement with the explicit neutral frame. Read [docs/SAFETY.md](docs/SAFETY.md)
 before sending anything to a real robot.
 
+**Known open hazard:** if the Bluetooth link drops, or the controller resets,
+while the robot is driving, the robot keeps its last drive command until a
+neutral frame arrives (verified). The firmware cannot recover from this by
+itself. Mitigations are a low speed cap and the robot's power switch. Use this
+only on a robot you can switch off or unplug at any moment.
+
 ## Status
 
 | Capability | Status |
@@ -30,7 +37,7 @@ before sending anything to a real robot.
 | Tank drive (per-track speed) and stop | Verified on hardware |
 | Battery voltage, volume read/write, motor-port presence | Verified on hardware |
 | Host-side move sequences (timed drive steps) | Verified (PC tool) |
-| C++ protocol header (`firmware/lib/mibot_protocol`) | Passes host tests on a PC. Not yet built for an ESP32 or run on hardware. |
+| C++ protocol header (`firmware/lib/mibot_protocol`) | Passes host tests on a PC and is the frame layer of the ESP32 firmware (verified on a robot). |
 | ESP32-S3 firmware (`drive` build, V0.0.5) | On-device joystick drives the robot over BLE: arcade mix, speed cap selectable on the device (5, 10, 20, 30, 40 %; boots at 20 %), STOP on the touch home pad, NEUTRAL on every connect. **Verified on a robot.** Plan in [docs/UI.md](docs/UI.md). |
 | On-robot downloaded programs | Parked: behavior not understood, unsafe to use |
 | Firmware update, balance/PID, calibration modes | Deliberately not implemented. Never send. |
@@ -47,7 +54,7 @@ should be treated as unknown. The documents say so explicitly where it matters.
 | `docs/INVESTIGATION.md` | How the protocol was found, and what remains unknown |
 | `tools/python/` | PC command-line client, sequence runner and their tests |
 | `firmware/lib/mibot_protocol/` | Header-only C++ frame builders and parsers (no BLE, no Arduino) |
-| `firmware/` | ESP32-S3 PlatformIO project *(planned)* |
+| `firmware/` | ESP32-S3 PlatformIO project (LilyGo T-Display-S3 touch) |
 | `test/cpp/` | Host-side C++ tests that check the header against the vectors in `docs/PROTOCOL.md` |
 
 ## Quick start (PC tool)
@@ -68,6 +75,34 @@ python mibot_cli.py run examples/first_run.txt             # run it (asks to con
 Motor commands print the exact frames and ask for confirmation. Speed is capped at 40 % and
 every move ends with the neutral frame. The robot plays a chime on connect and a two-tone beep
 on disconnect, both normal.
+
+## Firmware (ESP32-S3 touch controller)
+
+Target board: LilyGo T-Display-S3, touch version (16 MB quad flash, 8 MB PSRAM).
+Toolchain: [PlatformIO](https://platformio.org/) with the Arduino framework. Run
+from `firmware/`. Read [docs/SAFETY.md](docs/SAFETY.md) and
+[docs/UI.md](docs/UI.md) first.
+
+| Env | What it does | Can move the robot? |
+|---|---|---|
+| `hwtest` | Display, touch and home-pad test only. No Bluetooth. | No |
+| `stage1` | Splash, status strip, bounded BLE connect, handshake, heartbeat, battery, joystick UI. | **No**, it has no drive path |
+| `drive` | Same as `stage1`, plus the stick sends drive frames. | **Yes** |
+
+```
+pio run -e stage1 -t upload      # safe bench build
+pio run -e drive  -t upload      # can drive the robot
+```
+
+`drive` boots with a speed cap set by `-DDRIVE_CAP_PCT=<n>` in
+`firmware/platformio.ini` (default 20). `<n>` must be one of 5, 10, 20, 30 or 40.
+On the device, tap the cap to lower it and press and hold for 0.5 s to raise it
+one step. The touch home pad is STOP. Every connect sends neutral first.
+
+Flash `drive` only with the robot lifted, a hand on the power switch, and the
+rules in [docs/SAFETY.md](docs/SAFETY.md) read. Do not open a serial monitor
+while the robot can move: opening the port resets the ESP32, drops the Bluetooth
+link, and the robot keeps its last command.
 
 ## Running the tests (no robot needed)
 
